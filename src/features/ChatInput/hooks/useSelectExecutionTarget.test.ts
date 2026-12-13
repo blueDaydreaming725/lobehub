@@ -2,7 +2,10 @@ import { toast } from '@lobehub/ui';
 import { renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { useSelectExecutionTarget } from './useSelectExecutionTarget';
+import {
+  useClearExecutionTargetOverride,
+  useSelectExecutionTarget,
+} from './useSelectExecutionTarget';
 
 const testState = vi.hoisted(() => ({
   access: {
@@ -420,14 +423,16 @@ describe('useSelectExecutionTarget', () => {
       });
     });
 
-    it('lets the author or Workspace admin update the shared target while members are fixed', async () => {
+    it('lets the author or Workspace admin update the workspace default while members are fixed', async () => {
       testState.access.canManageAgent = true;
       testState.agent.agencyConfig = {
         boundDeviceId: 'fixed-device',
         executionTargetSelectionPolicy: 'fixed',
         executionTarget: 'device',
       };
-      const { result } = renderHook(() => useSelectExecutionTarget('agent-id'));
+      const { result } = renderHook(() =>
+        useSelectExecutionTarget('agent-id', { scope: 'workspace' }),
+      );
 
       await result.current('sandbox');
 
@@ -494,7 +499,7 @@ describe('useSelectExecutionTarget', () => {
       expect(testState.agent.updateAgentConfigById).not.toHaveBeenCalled();
     });
 
-    it("keeps a manager's pick of this machine's public workspace row a shared binding", async () => {
+    it("binds this machine's public workspace row on the workspace default", async () => {
       testState.access.canManageAgent = true;
       testState.agent.agentMap = {
         'agent-id': { visibility: 'public', workspaceId: 'ws-1' },
@@ -502,7 +507,9 @@ describe('useSelectExecutionTarget', () => {
       testState.isDesktop = true;
       testState.localMachineDeviceIds = ['this-machine', 'this-machine-ws'];
       testState.devices = [{ deviceId: 'this-machine-ws', visibility: 'public' }];
-      const { result } = renderHook(() => useSelectExecutionTarget('agent-id'));
+      const { result } = renderHook(() =>
+        useSelectExecutionTarget('agent-id', { scope: 'workspace' }),
+      );
 
       await result.current('device', 'this-machine-ws');
 
@@ -512,6 +519,20 @@ describe('useSelectExecutionTarget', () => {
         { rethrow: true },
       );
       expect(testState.user.updateWorkspaceUserPreference).not.toHaveBeenCalled();
+    });
+    it("keeps a manager's unscoped pick on a published agent to themselves", async () => {
+      testState.access.canManageAgent = true;
+      testState.agent.agentMap = {
+        'agent-id': { visibility: 'public', workspaceId: 'ws-1' },
+      };
+      const { result } = renderHook(() => useSelectExecutionTarget('agent-id'));
+
+      await expect(result.current('sandbox')).resolves.toBe(true);
+
+      expect(testState.user.updateWorkspaceUserPreference).toHaveBeenCalledWith({
+        agentDeviceOverrides: { 'agent-id': { executionTarget: 'sandbox' } },
+      });
+      expect(testState.agent.updateAgentConfigById).not.toHaveBeenCalled();
     });
 
     it("routes a private Workspace agent owner's 'local' pick into the per-user override", async () => {
@@ -532,13 +553,13 @@ describe('useSelectExecutionTarget', () => {
       expect(testState.agent.updateAgentConfigById).not.toHaveBeenCalled();
     });
 
-    it("clears the manager's own routing override when they pick a shared target", async () => {
+    it("clears a private agent owner's routing override when they pick a shared target", async () => {
       // Without this, the earlier `local` override would keep shadowing the
       // shared target the manager just wrote. The sandbox fence stays dormant —
       // it qualifies their machine, not this pick.
       testState.access.canManageAgent = true;
       testState.agent.agentMap = {
-        'agent-id': { visibility: 'public', workspaceId: 'ws-1' },
+        'agent-id': { visibility: 'private', workspaceId: 'ws-1' },
       };
       testState.user.workspaceUserPreference = {
         agentDeviceOverrides: {
@@ -574,7 +595,7 @@ describe('useSelectExecutionTarget', () => {
       // the old shared target.
       testState.access.canManageAgent = true;
       testState.agent.agentMap = {
-        'agent-id': { visibility: 'public', workspaceId: 'ws-1' },
+        'agent-id': { visibility: 'private', workspaceId: 'ws-1' },
       };
       testState.agent.updateAgentConfigById = vi.fn().mockRejectedValue(new Error('save failed'));
       testState.user.workspaceUserPreference = {
@@ -596,7 +617,7 @@ describe('useSelectExecutionTarget', () => {
       // the hook compensates by writing the previous shared config back.
       testState.access.canManageAgent = true;
       testState.agent.agentMap = {
-        'agent-id': { visibility: 'public', workspaceId: 'ws-1' },
+        'agent-id': { visibility: 'private', workspaceId: 'ws-1' },
       };
       testState.agent.agencyConfig = { executionTarget: 'device', boundDeviceId: 'ws-device' };
       testState.user.updateWorkspaceUserPreference = vi
@@ -632,10 +653,10 @@ describe('useSelectExecutionTarget', () => {
       );
     });
 
-    it('leaves the preference untouched when a manager picks a shared target with no override', async () => {
+    it('leaves the preference untouched when a private agent owner picks a shared target with no override', async () => {
       testState.access.canManageAgent = true;
       testState.agent.agentMap = {
-        'agent-id': { visibility: 'public', workspaceId: 'ws-1' },
+        'agent-id': { visibility: 'private', workspaceId: 'ws-1' },
       };
       const { result } = renderHook(() => useSelectExecutionTarget('agent-id'));
 
@@ -679,5 +700,117 @@ describe('useSelectExecutionTarget', () => {
       );
       expect(testState.user.updateWorkspaceUserPreference).not.toHaveBeenCalled();
     });
+  });
+
+  describe('explicit scope — the caller names whose environment changes', () => {
+    beforeEach(() => {
+      testState.agent.agentMap = {
+        'agent-id': { visibility: 'public', workspaceId: 'ws-1' },
+      };
+    });
+
+    it("writes a manager's 'self' pick into their own override, leaving the default alone", async () => {
+      const { result } = renderHook(() => useSelectExecutionTarget('agent-id', { scope: 'self' }));
+
+      await expect(result.current('sandbox')).resolves.toBe(true);
+
+      expect(testState.user.updateWorkspaceUserPreference).toHaveBeenCalledWith({
+        agentDeviceOverrides: { 'agent-id': { executionTarget: 'sandbox' } },
+      });
+      expect(testState.agent.updateAgentConfigById).not.toHaveBeenCalled();
+    });
+
+    it("keeps a manager's own choice when they change the workspace default", async () => {
+      testState.user.workspaceUserPreference = {
+        agentDeviceOverrides: {
+          'agent-id': { boundDeviceId: 'my-mac', executionTarget: 'device' },
+        },
+      };
+      const { result } = renderHook(() =>
+        useSelectExecutionTarget('agent-id', { scope: 'workspace' }),
+      );
+
+      await expect(result.current('sandbox')).resolves.toBe(true);
+
+      expect(testState.agent.updateAgentConfigById).toHaveBeenCalledWith(
+        'agent-id',
+        { agencyConfig: { executionTarget: 'sandbox' } },
+        { rethrow: true },
+      );
+      expect(testState.user.updateWorkspaceUserPreference).not.toHaveBeenCalled();
+    });
+
+    it('refuses to put this computer on the workspace default', async () => {
+      testState.electron.gatewayDeviceInfo = { deviceId: 'this-machine' };
+      testState.isDesktop = true;
+      const { result } = renderHook(() =>
+        useSelectExecutionTarget('agent-id', { scope: 'workspace' }),
+      );
+
+      await expect(result.current('local')).resolves.toBe(false);
+
+      expect(testState.agent.updateAgentConfigById).not.toHaveBeenCalled();
+      expect(testState.user.updateWorkspaceUserPreference).not.toHaveBeenCalled();
+    });
+
+    it('refuses a workspace default change from a member', async () => {
+      testState.access.canManageAgent = false;
+      const { result } = renderHook(() =>
+        useSelectExecutionTarget('agent-id', { scope: 'workspace' }),
+      );
+
+      await expect(result.current('sandbox')).resolves.toBe(false);
+
+      expect(testState.agent.updateAgentConfigById).not.toHaveBeenCalled();
+      expect(testState.user.updateWorkspaceUserPreference).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe('useClearExecutionTargetOverride', () => {
+  beforeEach(() => {
+    vi.mocked(toast.error).mockClear();
+    testState.agent.agentMap = { 'agent-id': { visibility: 'public', workspaceId: 'ws-1' } };
+    testState.user.updateWorkspaceUserPreference = vi.fn();
+    testState.user.workspaceUserPreference = {};
+  });
+
+  it("drops the caller's routing keys and keeps their sandbox fence and other agents", async () => {
+    testState.user.workspaceUserPreference = {
+      agentDeviceOverrides: {
+        'agent-id': { boundDeviceId: 'my-mac', executionTarget: 'device', localSandbox: true },
+        'other-agent': { executionTarget: 'sandbox' },
+      },
+    };
+    const { result } = renderHook(() => useClearExecutionTargetOverride('agent-id'));
+
+    await expect(result.current()).resolves.toBe(true);
+
+    expect(testState.user.updateWorkspaceUserPreference).toHaveBeenCalledWith({
+      agentDeviceOverrides: {
+        'agent-id': { localSandbox: true },
+        'other-agent': { executionTarget: 'sandbox' },
+      },
+    });
+  });
+
+  it('writes nothing when the caller already follows the default', async () => {
+    const { result } = renderHook(() => useClearExecutionTargetOverride('agent-id'));
+
+    await expect(result.current()).resolves.toBe(true);
+
+    expect(testState.user.updateWorkspaceUserPreference).not.toHaveBeenCalled();
+  });
+
+  it('reports a failed save', async () => {
+    testState.user.workspaceUserPreference = {
+      agentDeviceOverrides: { 'agent-id': { executionTarget: 'sandbox' } },
+    };
+    testState.user.updateWorkspaceUserPreference = vi.fn().mockRejectedValue(new Error('offline'));
+    const { result } = renderHook(() => useClearExecutionTargetOverride('agent-id'));
+
+    await expect(result.current()).resolves.toBe(false);
+
+    expect(toast.error).toHaveBeenCalled();
   });
 });

@@ -18,15 +18,20 @@ import React, { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AgentAccountPoolCard from '@/business/client/accountPool/AgentAccountPoolCard';
+import HeteroDeviceAccountField from '@/business/client/heteroQuota/HeteroDeviceAccountField';
 import AgentEnvironmentPanel from '@/features/HeterogeneousAgent/ExecutionEnvironment/AgentEnvironmentPanel';
 import { ApiAuthLocalOnlyNotice } from '@/features/HeterogeneousAgent/ExecutionEnvironment/ApiAuthLocalOnlyNotice';
 import { DeviceCliStatusCard } from '@/features/HeterogeneousAgent/ExecutionEnvironment/DeviceCliStatusCard';
+import { resolvePanelSelection } from '@/features/HeterogeneousAgent/ExecutionEnvironment/executionScope';
+import ExecutionScopeBar from '@/features/HeterogeneousAgent/ExecutionEnvironment/ExecutionScopeBar';
 import { getTargetHint } from '@/features/HeterogeneousAgent/ExecutionEnvironment/heteroTargetSelection';
+import { useExecutionScope } from '@/features/HeterogeneousAgent/ExecutionEnvironment/useExecutionScope';
 import { useProfileExecutionTarget } from '@/features/HeterogeneousAgent/ExecutionEnvironment/useProfileExecutionTarget';
 import { resolveServerDefaultAgentModels } from '@/features/HeterogeneousAgent/modelPicker';
 import { usePermission } from '@/hooks/usePermission';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors, agentSelectors } from '@/store/agent/selectors';
+import { useDeviceList } from '@/store/device';
 
 import CloudHeterogeneousConfig from '../ProfileEditor/CloudHeterogeneousConfig';
 import ExternalAgentConfigCard from '../ProfileEditor/ExternalAgentConfigCard';
@@ -47,6 +52,20 @@ const EnvironmentEditor = memo(() => {
   // Where this caller's new topics run. The environment picker and the panel
   // below both follow it, so the panel never describes this client by default.
   const executionTarget = useProfileExecutionTarget(agentId);
+  const scopeView = useExecutionScope(agentId);
+  const isPrivateWorkspaceAgent = useAgentStore(
+    (s) => !!s.agentMap[agentId]?.workspaceId && s.agentMap[agentId]?.visibility === 'private',
+  );
+  const panelSelection = resolvePanelSelection(scopeView, executionTarget);
+  const { data: devices } = useDeviceList();
+  const panelDevice =
+    panelSelection.target === 'device'
+      ? devices?.find((d) => d.deviceId === panelSelection.deviceId)
+      : undefined;
+  const panelDeviceIsCallerOnly =
+    panelDevice?.scope === 'personal' || panelDevice?.visibility === 'private';
+  const showsDeviceAccount =
+    !!panelDevice && (scopeView.scope !== 'self' || panelDeviceIsCallerOnly);
 
   const updateHeterogeneousCommand = async (command: string) => {
     if (!canEdit) return;
@@ -252,15 +271,26 @@ const EnvironmentEditor = memo(() => {
         <Text type={'secondary'}>
           {isRemoteHetero
             ? t('settingAgent.environment.desc')
-            : t(
-                targetHint === 'fixed'
-                  ? 'heterogeneousStatus.target.fixed'
-                  : targetHint === 'overridden'
-                    ? 'heterogeneousStatus.target.overridden'
-                    : 'heterogeneousStatus.target.desc',
-              )}
+            : isPrivateWorkspaceAgent
+              ? t('settingAgent.envScope.privateOwner')
+              : t(
+                  scopeView.scoped
+                    ? 'heterogeneousStatus.target.desc'
+                    : targetHint === 'fixed'
+                      ? 'heterogeneousStatus.target.fixed'
+                      : targetHint === 'overridden'
+                        ? 'heterogeneousStatus.target.overridden'
+                        : 'heterogeneousStatus.target.desc',
+                )}
         </Text>
       </Flexbox>
+      {!isRemoteHetero && !executionTarget.isPending && (
+        <ExecutionScopeBar
+          agentId={agentId}
+          effective={{ deviceId: executionTarget.deviceId, target: executionTarget.target }}
+          view={scopeView}
+        />
+      )}
       <Flexbox gap={8} style={{ containerType: 'inline-size' }}>
         {isRemoteHetero && heterogeneousProvider ? (
           // Remote platform agents (openclaw / hermes): show device config panel
@@ -276,12 +306,20 @@ const EnvironmentEditor = memo(() => {
           <>
             <AgentEnvironmentPanel
               agentId={agentId}
-              deviceId={executionTarget.deviceId}
+              deviceId={panelSelection.deviceId}
+              executionScope={scopeView.scope}
               isPending={executionTarget.isPending}
-              isSelectable={executionTarget.isSelectable}
+              isSelectable={panelSelection.isSelectable}
               providerType={heterogeneousProvider.type}
-              target={executionTarget.target}
+              target={panelSelection.target}
             />
+            {showsDeviceAccount && panelDevice && (
+              <HeteroDeviceAccountField
+                agentId={agentId}
+                deviceId={panelDevice.deviceId}
+                providerType={heterogeneousProvider.type}
+              />
+            )}
             {/* Agents of a type a pool can run: which pool, and the accounts behind it. */}
             <AgentAccountPoolCard agentId={agentId} providerType={heterogeneousProvider.type} />
             {renderHeterogeneousPanel()}
@@ -317,10 +355,11 @@ const EnvironmentEditor = memo(() => {
           // A LobeHub agent: the model runs here, its tools reach the environment picked here.
           <AgentEnvironmentPanel
             agentId={agentId}
-            deviceId={executionTarget.deviceId}
+            deviceId={panelSelection.deviceId}
+            executionScope={scopeView.scope}
             isPending={executionTarget.isPending}
-            isSelectable={executionTarget.isSelectable}
-            target={executionTarget.target}
+            isSelectable={panelSelection.isSelectable}
+            target={panelSelection.target}
           />
         )}
       </Flexbox>

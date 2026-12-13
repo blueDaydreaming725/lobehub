@@ -6,6 +6,7 @@ import { toast } from '@lobehub/ui';
 import { t } from 'i18next';
 import { useCallback } from 'react';
 
+import type { ExecutionScope } from '@/features/HeterogeneousAgent/ExecutionEnvironment/executionScope';
 import { useAgentManagementAccess } from '@/features/ResourcePermission/useAgentManagementAccess';
 import { useLocalMachineDeviceIds } from '@/hooks/useLocalMachineDeviceIds';
 import { gatewayConnectionService } from '@/services/electron/gatewayConnection';
@@ -39,6 +40,17 @@ export interface SelectExecutionTargetOptions {
   silent?: boolean;
 }
 
+export interface UseSelectExecutionTargetOptions {
+  /**
+   * Whose environment the pick changes. `workspace` writes the shared default
+   * (managers only, never this computer); `self` writes the caller's own
+   * override. Omitted, a published Workspace agent takes `self`: only the
+   * Environment page's workspace tab and an explicit device binding may move
+   * every member at once.
+   */
+  scope?: ExecutionScope;
+}
+
 /**
  * Persist an execution-target selection for an agent. Shared by the device
  * switcher and the sandbox notice so the `local` device-id resolution (which
@@ -53,8 +65,9 @@ export interface SelectExecutionTargetOptions {
  *   isolate).
  * - **Public Workspace agent** — writes go into
  *   `workspace_user_settings.preference.agentDeviceOverrides[agentId]`
- *   (per-user per-workspace) so each member's Cloud Sandbox / workspace-device
- *   / this-machine choice stays independent. The shared `agents.agencyConfig`
+ *   (per-user per-workspace) so each caller's Cloud Sandbox / workspace-device
+ *   / this-machine choice stays independent, managers included. Only an
+ *   explicit `workspace` scope writes the shared default. The shared `agents.agencyConfig`
  *   is left as-is, becoming the group-wide fallback for members who haven't
  *   chosen anything yet. Reads / writes are cached through the
  *   `workspaceUserSettings` slice of the user store, keyed on the active
@@ -67,8 +80,8 @@ export interface SelectExecutionTargetOptions {
  *   `local` pick binds this member's personal desktop device, and the server
  *   rejects a workspace agent whose shared config references a device not
  *   enrolled in the workspace (`WorkspaceAgentRequiresWorkspaceDevice`).
- *   Conversely, a manager's shared-target pick clears their own override's
- *   routing keys so a previous `local` pick cannot keep shadowing it.
+ *   Conversely, a private agent owner's shared-target pick clears their own
+ *   override's routing keys so a previous `local` pick cannot keep shadowing it.
  *
  * `local` is stored verbatim (`{ executionTarget: 'local', boundDeviceId: <me> }`)
  * so both desktop dispatch (in-process IPC — the fast path) and web dispatch
@@ -80,7 +93,10 @@ export interface SelectExecutionTargetOptions {
  * Resolves `true` only when the pick was persisted, so a caller with follow-up
  * writes (re-pinning a topic) can stop when the save was refused or failed.
  */
-export const useSelectExecutionTarget = (agentId: string) => {
+export const useSelectExecutionTarget = (
+  agentId: string,
+  { scope }: UseSelectExecutionTargetOptions = {},
+) => {
   const agencyConfig = useAgentStore(agentByIdSelectors.getAgencyConfigById(agentId));
   const isHetero = useAgentStore(agentByIdSelectors.isAgentHeterogeneousById(agentId));
   const isWorkspaceAgent = useAgentStore((s) => Boolean(s.agentMap[agentId]?.workspaceId));
@@ -104,6 +120,8 @@ export const useSelectExecutionTarget = (agentId: string) => {
   const currentDeviceId = isDesktop ? gatewayDeviceInfo?.deviceId : undefined;
   const localMachineDeviceIds = useLocalMachineDeviceIds();
 
+  const resolvedScope = scope ?? (isPublicWorkspaceAgent ? 'self' : undefined);
+
   return useCallback(
     async (
       target: DeviceExecutionTarget,
@@ -111,6 +129,7 @@ export const useSelectExecutionTarget = (agentId: string) => {
       options?: SelectExecutionTargetOptions,
     ): Promise<boolean> => {
       if (isAccessLoading) return false;
+      if (resolvedScope === 'workspace' && (!canManageAgent || target === 'local')) return false;
 
       // Fixed workspace agents are author-controlled. Keep any existing member
       // override dormant (so switching back to member choice restores it), but
@@ -172,7 +191,14 @@ export const useSelectExecutionTarget = (agentId: string) => {
           !!deviceId &&
           localMachineDeviceIds.includes(deviceId) &&
           deviceSelectors.getDeviceById(deviceId)(getDeviceStoreState())?.visibility === 'private');
-      if (usesWorkspaceMemberSelection || (isWorkspaceAgent && picksThisMachine)) {
+      if (resolvedScope === 'workspace' && picksThisMachine) return false;
+      const writesOverride =
+        resolvedScope === 'self'
+          ? isWorkspaceAgent
+          : resolvedScope === 'workspace'
+            ? false
+            : usesWorkspaceMemberSelection || (isWorkspaceAgent && picksThisMachine);
+      if (writesOverride) {
         const nextOverrides = {
           ...workspaceUserPreference.agentDeviceOverrides,
           [agentId]: {
@@ -218,12 +244,13 @@ export const useSelectExecutionTarget = (agentId: string) => {
         return false;
       }
 
-      // A manager's earlier `local` pick lives in their own override and would
-      // keep shadowing the shared target they just wrote — drop the override's
+      // A private agent owner's earlier `local` pick lives in their own override
+      // and would keep shadowing the shared target they just wrote — drop the override's
       // routing keys. The sandbox fence stays: it qualifies their machine, not
       // this pick.
       const prevOverride = workspaceUserPreference.agentDeviceOverrides?.[agentId];
       if (
+        resolvedScope === undefined &&
         isWorkspaceAgent &&
         prevOverride &&
         (prevOverride.executionTarget !== undefined || prevOverride.boundDeviceId !== undefined)
@@ -256,15 +283,42 @@ export const useSelectExecutionTarget = (agentId: string) => {
     [
       agentId,
       agencyConfig,
+      canManageAgent,
       currentDeviceId,
       isHetero,
       isAccessLoading,
       isWorkspaceAgent,
       localMachineDeviceIds,
+      resolvedScope,
       updateAgentConfigById,
       updateWorkspaceUserPreference,
       usesWorkspaceMemberSelection,
       workspaceUserPreference,
     ],
   );
+};
+
+export const useClearExecutionTargetOverride = (agentId: string) => {
+  const updateWorkspaceUserPreference = useUserStore((s) => s.updateWorkspaceUserPreference);
+  const workspaceUserPreference = useUserStore((s) => s.workspaceUserPreference);
+
+  return useCallback(async (): Promise<boolean> => {
+    const current = workspaceUserPreference.agentDeviceOverrides?.[agentId];
+    if (!current || (current.executionTarget === undefined && current.boundDeviceId === undefined))
+      return true;
+
+    const { boundDeviceId: _device, executionTarget: _target, ...dormant } = current;
+    try {
+      await updateWorkspaceUserPreference({
+        agentDeviceOverrides: {
+          ...workspaceUserPreference.agentDeviceOverrides,
+          [agentId]: dormant,
+        },
+      });
+    } catch {
+      toast.error(t('saveAgentConfigFail', { ns: 'common' }));
+      return false;
+    }
+    return true;
+  }, [agentId, updateWorkspaceUserPreference, workspaceUserPreference]);
 };

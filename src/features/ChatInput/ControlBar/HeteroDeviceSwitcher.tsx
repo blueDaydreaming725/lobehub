@@ -12,6 +12,7 @@ import {
   ExternalLinkIcon,
   InfoIcon,
   MonitorDownIcon,
+  RotateCcwIcon,
   SettingsIcon,
   ShieldCheckIcon,
 } from 'lucide-react';
@@ -24,7 +25,10 @@ import { ICON_SIZE } from '@/const/iconSize';
 import { DOWNLOAD_URL } from '@/const/url';
 import { useChatInputResourceAccess } from '@/features/ChatInput/hooks/useChatInputResourceAccess';
 import { useLocalSandboxCapability } from '@/features/ChatInput/hooks/useLocalSandboxCapability';
-import { useSelectExecutionTarget } from '@/features/ChatInput/hooks/useSelectExecutionTarget';
+import {
+  useClearExecutionTargetOverride,
+  useSelectExecutionTarget,
+} from '@/features/ChatInput/hooks/useSelectExecutionTarget';
 import { resolveAgentManagedDeviceVisibility } from '@/features/DeviceManager/BindAgent';
 import DeviceLoadMeter, { useDeviceLoad } from '@/features/DeviceManager/DeviceLoadMeter';
 import {
@@ -33,7 +37,6 @@ import {
   findOwnWorkspaceDevice,
   groupExecutionTargetDevices,
 } from '@/features/ExecutionTargetPicker';
-import { getPrivateDeviceBlock } from '@/features/HeterogeneousAgent/ExecutionEnvironment/heteroTargetSelection';
 import { useAgentManagementAccess } from '@/features/ResourcePermission/useAgentManagementAccess';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import {
@@ -174,6 +177,16 @@ const styles = stylex.create({
     transition: 'color 0.2s',
   },
   headerTitle: { fontSize: '12px', fontWeight: 500, color: cssVar.colorTextTertiary },
+  scopeNote: {
+    display: 'flex',
+    gap: '6px',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingBlockEnd: densityTokens['--lobe-density-space2xs'],
+    paddingInline: '8px',
+    fontSize: '11px',
+    color: cssVar.colorTextTertiary,
+  },
   manageButton: {
     cursor: 'pointer',
     display: 'flex',
@@ -210,16 +223,13 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
   const agentDefaultDeviceName = useAgentStore((s) =>
     s.agentMap[agentId] ? agentDisplayName(s.agentMap[agentId], '') || undefined : undefined,
   );
-  // The stored (shared) policy, not the effective one: the effective config
-  // drops the policy for a private Agent's owner, for whom it is dormant.
-  const sharedSelectionPolicy = useAgentStore(
-    (s) => s.agentMap[agentId]?.agencyConfig?.executionTargetSelectionPolicy,
-  );
   const { canManageAgent } = useAgentManagementAccess(agentId);
+  const picksOnlyForCaller = isWorkspaceAgent && agentVisibility !== 'private';
   const createManagedVisibility = resolveAgentManagedDeviceVisibility({
     agentVisibility,
     canManageAgent,
     isWorkspaceAgent,
+    scope: picksOnlyForCaller ? 'self' : undefined,
   });
 
   // Shared config merged with the caller's per-agent override —
@@ -229,6 +239,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
     agencyConfig,
     canDisplayExecutionTarget,
     canSelectExecutionTarget,
+    executionTargetOverridden,
     isPreferenceLoading: isWorkspacePreferenceLoading,
     topicDeviceUnknown,
     workspaceScoped,
@@ -369,6 +380,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
   }, [open, revalidateSandboxCapability, showLocalSandboxRow]);
 
   const selectExecutionTarget = useSelectExecutionTarget(agentId);
+  const clearExecutionTargetOverride = useClearExecutionTargetOverride(agentId);
   const { selectTarget, topicDeviceId } = useTopicAwareTargetSelect({
     agentId,
     currentDeviceId,
@@ -479,20 +491,6 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
   const privateDevices = isWorkspaceAgent
     ? privateWorkspace.filter((d) => !isManagedCloudDevice(d))
     : [];
-  // A manager's pick on a published fixed Agent writes the shared contract,
-  // which the server only accepts with a public device
-  // (`FixedAgentRequiresPublicWorkspaceDevice`): say so on the rows rather
-  // than after a failed save. A private Agent's owner may pick any of them —
-  // its policy is dormant until publication.
-  const privateDeviceBlockedReason =
-    getPrivateDeviceBlock({
-      canManageAgent,
-      isWorkspaceAgent,
-      selectionPolicy: sharedSelectionPolicy,
-      visibility: agentVisibility,
-    }) === 'fixed'
-      ? t('setting:settingAgent.devicePolicy.privateDeviceFixed')
-      : undefined;
   const workspaceDevices = isWorkspaceAgent ? workspace : [];
   const workspaceCloudDevices = isWorkspaceAgent
     ? [...privateWorkspace, ...workspace].filter(isManagedCloudDevice)
@@ -699,6 +697,21 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
           </a>
         )}
       </div>
+      {picksOnlyForCaller ? (
+        <div {...stylex.props(styles.scopeNote)}>
+          <span>{t('heteroAgent.executionTarget.onlyYou')}</span>
+          {executionTargetOverridden ? (
+            <button
+              {...stylex.props(styles.manageButton)}
+              type="button"
+              onClick={() => void clearExecutionTargetOverride()}
+            >
+              <Icon icon={RotateCcwIcon} />
+              <span>{t('heteroAgent.executionTarget.useWorkspaceDefault')}</span>
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       {/* This computer, alone at the top: on desktop the default is to run
           right here, so it is not one more machine in a remote list. `local`
           pins this desktop's personal `deviceId`; a workspace-agent `local`
@@ -828,7 +841,6 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
           label={t('heteroAgent.executionTarget.cloudMachinesGroup')}
           renderDevice={(d) =>
             renderDeviceRow(d, {
-              blockedReason: d.visibility === 'private' ? privateDeviceBlockedReason : undefined,
               // A shared cloud machine is someone's, like a shared device.
               showEnroller: d.visibility !== 'private',
             })
@@ -841,7 +853,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
           devices={privateDevices}
           kind={'private'}
           label={t('heteroAgent.executionTarget.personalGroup')}
-          renderDevice={(d) => renderDeviceRow(d, { blockedReason: privateDeviceBlockedReason })}
+          renderDevice={(d) => renderDeviceRow(d)}
         />
       ) : null}
       {showDeviceGroups && workspaceOwnDevices.length > 0 ? (
