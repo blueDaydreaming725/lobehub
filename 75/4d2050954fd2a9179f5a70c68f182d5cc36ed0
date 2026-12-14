@@ -1,0 +1,59 @@
+apps/cli/src/auth/envJwt.ts
+  s_8e06073e8d3798::t_e25a826335fe32 4-8,18-19
+apps/cli/src/utils/OperationTokenRenewal.test.ts
+  s_306c8ba09a50ea::t_269c63a642bad4 3,6,64-66,68,77-85
+apps/cli/src/utils/OperationTokenRenewal.ts
+  s_8e06073e8d3798::t_81f7939b4785a1 1,40-41,72-74
+packages/heterogeneous-agents/src/adapters/codex/appServer/agentHandle.test.ts
+  s_306c8ba09a50ea::t_a568f6e6a6170c 121-125
+packages/heterogeneous-agents/src/adapters/codex/appServer/agentHandle.ts
+  s_8e06073e8d3798::t_0d908f3c8e8343 10,12,88-159,161-162,164-165,167-203,206-209,211-249
+packages/heterogeneous-agents/src/adapters/codex/shellEnv.ts
+  s_0f921e502fe7c6::t_7911784bceb2e5 1-7,79-80,82,85-86,89,91-93
+packages/heterogeneous-agents/src/adapters/deepseekHarness/session.test.ts
+  s_306c8ba09a50ea::t_3043cead428283 1,41,122-130,359-370
+packages/heterogeneous-agents/src/adapters/deepseekHarness/session.ts
+  s_8e06073e8d3798::t_16f5b5025b3966 20,400-430,432-444,446-455
+packages/heterogeneous-agents/src/adapters/pi/rpc/agentHandle.test.ts
+  s_306c8ba09a50ea::t_374317e8890592 1-3,6,242-287
+packages/heterogeneous-agents/src/adapters/pi/rpc/agentHandle.ts
+  s_8e06073e8d3798::t_ce69be85f31c42 8,129-222
+packages/heterogeneous-agents/src/core/acp/spawnAgent.ts
+  s_0f921e502fe7c6::t_5119ac03449527 19,146-158,164,168-181,183-184,197-239,248-272,281-306,315-340,349-375,384-410,430-431,435-461
+packages/heterogeneous-agents/src/spawn/index.ts
+  s_0f921e502fe7c6::t_d040b019fd7e72 59-67
+packages/heterogeneous-agents/src/spawn/spawnAgent.ts
+  s_0f921e502fe7c6::t_cd3c1a5c8b837e 30,48-52,422-427,429-430,434,445,451,453,463-468,574-576
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.54-trip",
+  "base_commit_sha": "754d2050954fd2a9179f5a70c68f182d5cc36ed0",
+  "prompts": {},
+  "sessions": {
+    "s_0f921e502fe7c6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27285-ed85-7bc2-9333-1ae06112f4bd",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "yuxuan.weng <wengyx@trip.com>"
+    },
+    "s_306c8ba09a50ea": {
+      "agent_id": {
+        "tool": "chengxiaobang",
+        "id": "s_nbum638gfix0",
+        "model": "auto"
+      },
+      "human_author": "yuxuan.weng <wengyx@trip.com>"
+    },
+    "s_8e06073e8d3798": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "cbff6c22-79dd-48dd-a4a9-45466d8ad1a8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "yuxuan.weng <wengyx@trip.com>"
+    }
+  }
+}
