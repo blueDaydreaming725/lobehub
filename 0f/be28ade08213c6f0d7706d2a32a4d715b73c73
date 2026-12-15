@@ -1,0 +1,19 @@
+apps/cli/src/utils/OperationTokenRenewal.ts
+  s_a740419e25b26d::t_b6cf08ba3828db 3,91-99
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "0fbe28ade08213c6f0d7706d2a32a4d715b73c73",
+  "prompts": {},
+  "sessions": {
+    "s_a740419e25b26d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a263bb-1b14-7640-a3bf-02ab4ebbe232",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "yuxuan.weng <wengyx@trip.com>"
+    }
+  }
+}
