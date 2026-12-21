@@ -1,0 +1,19 @@
+packages/heterogeneous-agents/src/core/acp/spawnAgent.ts
+  s_0f921e502fe7c6::t_5119ac03449527 367-370,378-394
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "be9f05e3c74c7532e2d3df26f0d20565ccf8e1bc",
+  "prompts": {},
+  "sessions": {
+    "s_0f921e502fe7c6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27285-ed85-7bc2-9333-1ae06112f4bd",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "yuxuan.weng <wengyx@trip.com>"
+    }
+  }
+}
